@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/IdentityProvider.Domain/IdentityProvider.Domain.csproj" />
+    <Project Path="src/IdentityProvider.Infrastructure/IdentityProvider.Infrastructure.csproj" />
+    <Project Path="src/IdentityProvider.Server/IdentityProvider.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/IdentityProvider.UnitTests/IdentityProvider.UnitTests.csproj" />
+  </Folder>
+</Solution>
