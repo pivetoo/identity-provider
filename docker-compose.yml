@@ -19,7 +19,8 @@ services:
     build: .
     environment:
       ASPNETCORE_HTTP_PORTS: 8090
-      ConnectionStrings__Postgres: Host=postgres;Database=identity_provider;Username=identity;Password=${POSTGRES_PASSWORD:-local_only}
+      # The image has no Kerberos library, so GSS encryption is turned off to avoid an error in the log.
+      ConnectionStrings__Postgres: Host=postgres;Database=identity_provider;Username=identity;Password='${POSTGRES_PASSWORD:-local_only}';GSS Encryption Mode=Disable
     ports:
       - "127.0.0.1:8090:8090"
     depends_on:

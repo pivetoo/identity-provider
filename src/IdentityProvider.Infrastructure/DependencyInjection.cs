@@ -9,26 +9,38 @@ public static class DependencyInjection
 {
     public const string ReadinessTag = "ready";
 
-    private static readonly TimeSpan HealthCheckTimeout = TimeSpan.FromSeconds(3);
+    private const string PostgresSetting = "ConnectionStrings:Postgres";
 
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        var postgres = GetRequiredConnectionString(configuration, "Postgres");
+        var dataSource = CreateDataSource(configuration[PostgresSetting]);
 
-        services.AddSingleton(_ => NpgsqlDataSource.Create(postgres));
+        // Registered through a factory so that the container disposes it.
+        services.AddSingleton(_ => dataSource);
+        services.AddSingleton<PostgresHealthCheck>();
 
         services.AddHealthChecks()
-            .AddCheck<PostgresHealthCheck>("postgres", tags: [ReadinessTag], timeout: HealthCheckTimeout);
+            .AddCheck<PostgresHealthCheck>("postgres", tags: [ReadinessTag], timeout: PostgresHealthCheck.Timeout);
 
         return services;
     }
 
-    private static string GetRequiredConnectionString(IConfiguration configuration, string name)
+    private static NpgsqlDataSource CreateDataSource(string? connectionString)
     {
-        var value = configuration.GetConnectionString(name);
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException($"Setting '{PostgresSetting}' is required.");
+        }
 
-        return string.IsNullOrWhiteSpace(value)
-            ? throw new InvalidOperationException($"Setting 'ConnectionStrings:{name}' is required.")
-            : value;
+        try
+        {
+            return NpgsqlDataSource.Create(connectionString);
+        }
+        catch (Exception)
+        {
+            // The original error can quote part of the password, so it is not included.
+            throw new InvalidOperationException(
+                $"Setting '{PostgresSetting}' is not a valid connection string. Values with special characters need quotes.");
+        }
     }
 }

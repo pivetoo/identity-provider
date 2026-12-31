@@ -42,6 +42,31 @@ public class HealthTests
         Assert.InRange(elapsed.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(10));
     }
 
+    [Fact]
+    public async Task Simultaneous_readiness_requests_share_one_connection_attempt()
+    {
+        using var silentServer = new TcpListener(IPAddress.Loopback, 0);
+        silentServer.Start();
+        var port = ((IPEndPoint)silentServer.LocalEndpoint).Port;
+
+        await using var factory = new ServerFactory($"Host=127.0.0.1;Port={port};Username=test;Password=test");
+        using var client = factory.CreateClient();
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 50)
+            .Select(_ => client.GetAsync("/health/ready", TestContext.Current.CancellationToken)));
+
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode));
+
+        var connections = 0;
+        while (silentServer.Pending())
+        {
+            using var connection = await silentServer.AcceptSocketAsync(TestContext.Current.CancellationToken);
+            connections++;
+        }
+
+        Assert.Equal(1, connections);
+    }
+
     [Theory]
     [InlineData("/health/live", "Healthy")]
     [InlineData("/health/ready", "Unhealthy")]
@@ -66,5 +91,19 @@ public class HealthTests
         var exception = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
 
         Assert.Contains("ConnectionStrings:Postgres", exception.ToString());
+    }
+
+    [Theory]
+    [InlineData("Host=db;Username=test;Password=first_part;second_part=x")]
+    [InlineData("Host=db;Port=second_part")]
+    [InlineData("Username=test;Password=second_part")]
+    public async Task Startup_fails_without_revealing_a_malformed_connection_string(string postgres)
+    {
+        await using var factory = new ServerFactory(postgres);
+
+        var exception = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+
+        Assert.Contains("ConnectionStrings:Postgres", exception.ToString());
+        Assert.DoesNotContain("second_part", exception.ToString());
     }
 }
