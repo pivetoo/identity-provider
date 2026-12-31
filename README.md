@@ -6,6 +6,19 @@ An OpenID Connect provider for .NET that serves several isolated tenants from on
 
 > This is a study project. It must not be used to protect real accounts. For a real product, use an established provider.
 
+## Run
+
+Requires Docker.
+
+```sh
+docker compose up --build
+```
+
+| Address | Answers |
+|---|---|
+| http://localhost:8090/health/live | `200` while the server is running |
+| http://localhost:8090/health/ready | `200` when PostgreSQL is reachable, `503` otherwise |
+
 ## Test
 
 Requires the .NET 10 SDK. Integration tests start PostgreSQL in a container.

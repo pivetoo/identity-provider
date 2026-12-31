@@ -1,0 +1,35 @@
+# Default credentials are for local use only. Override them with environment variables.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: identity_provider
+      POSTGRES_USER: identity
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_only}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # -h avoids reporting ready during the image's socket-only initialization phase.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "identity", "-d", "identity_provider"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  server:
+    build: .
+    environment:
+      ASPNETCORE_HTTP_PORTS: 8090
+      ConnectionStrings__Postgres: Host=postgres;Database=identity_provider;Username=identity;Password=${POSTGRES_PASSWORD:-local_only}
+    ports:
+      - "127.0.0.1:8090:8090"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  postgres-data:
