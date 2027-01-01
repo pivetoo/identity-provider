@@ -1,3 +1,5 @@
+using IdentityProvider.Infrastructure.Keys;
+
 namespace IdentityProvider.IntegrationTests;
 
 public class WorkerTests
@@ -16,6 +18,7 @@ public class WorkerTests
 
     [Theory]
     [InlineData("unknown")]
+    [InlineData("seed", "unexpected")]
     [InlineData("migrate", "unexpected")]
     public async Task Unknown_command_fails_instead_of_starting_the_worker(params string[] arguments)
     {
@@ -29,8 +32,12 @@ public class WorkerTests
     [Fact(Timeout = 30_000)]
     public async Task Keeps_running_when_postgres_is_down()
     {
-        using var worker = WorkerProcess.Start(
-            new() { ["ConnectionStrings:Postgres"] = "Host=127.0.0.1;Port=1;Username=test;Password=test" });
+        using var worker = WorkerProcess.Start(new()
+        {
+            ["ConnectionStrings:Postgres"] = "Host=127.0.0.1;Port=1;Username=test;Password=test",
+            ["DOTNET_ENVIRONMENT"] = "Development",
+            ["MasterKey"] = SigningKeyProtector.SampleMasterKey
+        });
 
         try
         {
