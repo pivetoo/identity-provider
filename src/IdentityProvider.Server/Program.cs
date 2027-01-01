@@ -1,15 +1,18 @@
 using IdentityProvider.Infrastructure;
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using IdentityProvider.Infrastructure.Health;
 
-var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddInfrastructure(builder.Configuration);
+namespace IdentityProvider.Server;
 
-var app = builder.Build();
-
-app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
-app.MapHealthChecks("/health/ready", new HealthCheckOptions
+public sealed class Program
 {
-    Predicate = check => check.Tags.Contains(DependencyInjection.ReadinessTag)
-});
+    public static void Main(string[] args)
+    {
+        var builder = WebApplication.CreateBuilder(args);
+        builder.Services.AddInfrastructure(builder.Configuration);
 
-app.Run();
+        var app = builder.Build();
+        app.MapHealthEndpoints();
+
+        app.Run();
+    }
+}

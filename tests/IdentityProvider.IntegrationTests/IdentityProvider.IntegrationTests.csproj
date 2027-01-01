@@ -12,6 +12,8 @@
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/IdentityProvider.Api/IdentityProvider.Api.csproj" />
     <ProjectReference Include="../../src/IdentityProvider.Server/IdentityProvider.Server.csproj" />
+    <ProjectReference Include="../../src/IdentityProvider.Worker/IdentityProvider.Worker.csproj" />
   </ItemGroup>
 </Project>

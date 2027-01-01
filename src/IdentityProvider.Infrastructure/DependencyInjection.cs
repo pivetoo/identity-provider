@@ -7,8 +7,6 @@ namespace IdentityProvider.Infrastructure;
 
 public static class DependencyInjection
 {
-    public const string ReadinessTag = "ready";
-
     private const string PostgresSetting = "ConnectionStrings:Postgres";
 
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
@@ -20,7 +18,7 @@ public static class DependencyInjection
         services.AddSingleton<PostgresHealthCheck>();
 
         services.AddHealthChecks()
-            .AddCheck<PostgresHealthCheck>("postgres", tags: [ReadinessTag], timeout: PostgresHealthCheck.Timeout);
+            .AddCheck<PostgresHealthCheck>("postgres", tags: [HealthEndpoints.ReadinessTag], timeout: PostgresHealthCheck.Timeout);
 
         return services;
     }
