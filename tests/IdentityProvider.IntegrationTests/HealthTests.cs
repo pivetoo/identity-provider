@@ -4,7 +4,11 @@ using System.Net.Sockets;
 
 namespace IdentityProvider.IntegrationTests;
 
-public class HealthTests
+public class ServerHealthTests : HealthTests<Server.Program>;
+
+public class ApiHealthTests : HealthTests<Api.Program>;
+
+public abstract class HealthTests<TProgram> where TProgram : class
 {
     private const string UnreachablePostgres =
         "Host=127.0.0.1;Port=1;Database=secret_database;Username=secret_user;Password=secret_password";
@@ -15,7 +19,7 @@ public class HealthTests
     public async Task Reports_liveness_and_readiness_separately_when_postgres_is_down(
         string path, HttpStatusCode expected)
     {
-        await using var factory = new ServerFactory(UnreachablePostgres);
+        await using var factory = new WebProcessFactory<TProgram>(UnreachablePostgres);
         using var client = factory.CreateClient();
 
         var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
@@ -31,7 +35,7 @@ public class HealthTests
         silentServer.Start();
         var port = ((IPEndPoint)silentServer.LocalEndpoint).Port;
 
-        await using var factory = new ServerFactory($"Host=127.0.0.1;Port={port};Username=test;Password=test");
+        await using var factory = new WebProcessFactory<TProgram>($"Host=127.0.0.1;Port={port};Username=test;Password=test");
         using var client = factory.CreateClient();
 
         var elapsed = Stopwatch.StartNew();
@@ -49,7 +53,7 @@ public class HealthTests
         silentServer.Start();
         var port = ((IPEndPoint)silentServer.LocalEndpoint).Port;
 
-        await using var factory = new ServerFactory($"Host=127.0.0.1;Port={port};Username=test;Password=test");
+        await using var factory = new WebProcessFactory<TProgram>($"Host=127.0.0.1;Port={port};Username=test;Password=test");
         using var client = factory.CreateClient();
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 50)
@@ -72,7 +76,7 @@ public class HealthTests
     [InlineData("/health/ready", "Unhealthy")]
     public async Task Responses_only_contain_the_status(string path, string expected)
     {
-        await using var factory = new ServerFactory(UnreachablePostgres);
+        await using var factory = new WebProcessFactory<TProgram>(UnreachablePostgres);
         using var client = factory.CreateClient();
 
         var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
@@ -86,7 +90,7 @@ public class HealthTests
     [InlineData(" ")]
     public async Task Startup_fails_when_the_connection_string_is_missing(string? postgres)
     {
-        await using var factory = new ServerFactory(postgres);
+        await using var factory = new WebProcessFactory<TProgram>(postgres);
 
         var exception = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
 
@@ -99,7 +103,7 @@ public class HealthTests
     [InlineData("Username=test;Password=second_part")]
     public async Task Startup_fails_without_revealing_a_malformed_connection_string(string postgres)
     {
-        await using var factory = new ServerFactory(postgres);
+        await using var factory = new WebProcessFactory<TProgram>(postgres);
 
         var exception = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
 
