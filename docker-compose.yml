@@ -1,4 +1,14 @@
 # Default credentials are for local use only. Override them with environment variables.
+
+# POSTGRES_PASSWORD cannot contain a single quote ('), which marks where the password ends.
+# The image has no Kerberos library, so GSS encryption is turned off to avoid an error in the log.
+x-connection: &connection
+  ConnectionStrings__Postgres: Host=postgres;Database=identity_provider;Username=identity;Password='${POSTGRES_PASSWORD:-local_only}';GSS Encryption Mode=Disable
+
+x-dependencies: &dependencies
+  postgres:
+    condition: service_healthy
+
 services:
   postgres:
     image: postgres:18-alpine
@@ -16,21 +26,47 @@ services:
       retries: 20
 
   server:
-    build: .
+    build:
+      context: .
+      args:
+        PROJECT: IdentityProvider.Server
     environment:
+      <<: *connection
       ASPNETCORE_HTTP_PORTS: 8090
-      # The image has no Kerberos library, so GSS encryption is turned off to avoid an error in the log.
-      ConnectionStrings__Postgres: Host=postgres;Database=identity_provider;Username=identity;Password='${POSTGRES_PASSWORD:-local_only}';GSS Encryption Mode=Disable
     ports:
       - "127.0.0.1:8090:8090"
-    depends_on:
-      postgres:
-        condition: service_healthy
+    depends_on: *dependencies
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/health/ready"]
       interval: 5s
       timeout: 5s
       retries: 20
+
+  api:
+    build:
+      context: .
+      args:
+        PROJECT: IdentityProvider.Api
+    environment:
+      <<: *connection
+      ASPNETCORE_HTTP_PORTS: 8091
+    ports:
+      - "127.0.0.1:8091:8091"
+    depends_on: *dependencies
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8091/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  worker:
+    build:
+      context: .
+      args:
+        PROJECT: IdentityProvider.Worker
+    environment:
+      <<: *connection
+    depends_on: *dependencies
 
 volumes:
   postgres-data:
