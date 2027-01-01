@@ -2,7 +2,7 @@
 
 An OpenID Connect provider for .NET that serves several isolated tenants from one deployment, built to stay secure under attack.
 
-**Status:** early development. Only the project skeleton and health checks exist; nobody can sign in yet. See the [design document](docs/specs/2026-12-31-identity-provider-design.md) for what is being built and why.
+**Status:** early development. Only the three processes and their health checks exist; nobody can sign in yet. See the [design document](docs/specs/2026-12-31-identity-provider-design.md) for what is being built and why.
 
 > This is a study project. It must not be used to protect real accounts. For a real product, use an established provider.
 
@@ -14,10 +14,20 @@ Requires Docker.
 docker compose up --build
 ```
 
-| Address | Answers |
+| Process | Address |
 |---|---|
-| http://localhost:8090/health/live | `200` while the server is running |
-| http://localhost:8090/health/ready | `200` when PostgreSQL is reachable, `503` otherwise |
+| `Server` | http://localhost:8090 |
+| `Api` | http://localhost:8091 |
+| `Worker` | None. It runs in the background and has no work to do yet |
+
+Both addresses have two health checks:
+
+| Path | Answers |
+|---|---|
+| `/health/live` | `200` while the process is running |
+| `/health/ready` | `200` when PostgreSQL is reachable, `503` otherwise |
+
+The database password is for local use only. Set `POSTGRES_PASSWORD` before the first start to choose another one. It cannot contain a single quote (`'`).
 
 ## Test
 
@@ -37,9 +47,11 @@ dotnet test --filter-not-trait "Requires=Docker"
 
 | Project | Responsibility |
 |---|---|
-| `IdentityProvider.Server` | HTTP endpoints |
+| `IdentityProvider.Server` | Will have the sign-in pages and the OpenID Connect endpoints |
+| `IdentityProvider.Api` | Will have the management of users |
+| `IdentityProvider.Worker` | Will send e-mails, rotate keys and delete expired data |
 | `IdentityProvider.Domain` | Validation and state rules, with no infrastructure dependencies |
-| `IdentityProvider.Infrastructure` | Database access |
+| `IdentityProvider.Infrastructure` | Database access and health checks, shared by the three processes |
 
 ## License
 
