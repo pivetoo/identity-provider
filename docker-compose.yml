@@ -1,13 +1,25 @@
-# Default credentials are for local use only. Override them with environment variables.
+# Default passwords and keys are for local use only. Override them with environment variables.
+# A database password cannot contain a single quote ('), which marks where the password ends.
+# The images have no Kerberos library, so GSS encryption is turned off to avoid an error in the log.
 
-# POSTGRES_PASSWORD cannot contain a single quote ('), which marks where the password ends.
-# The image has no Kerberos library, so GSS encryption is turned off to avoid an error in the log.
-x-connection: &connection
+# The owner of the tables. Only the commands that prepare the database use it.
+x-owner: &owner
   ConnectionStrings__Postgres: Host=postgres;Database=identity_provider;Username=identity;Password='${POSTGRES_PASSWORD:-local_only}';GSS Encryption Mode=Disable
 
-x-dependencies: &dependencies
-  postgres:
-    condition: service_healthy
+# Encrypts the private keys of the tenants: 32 bytes in base64. This default is public, and only development accepts it.
+x-master-key: &master-key
+  DOTNET_ENVIRONMENT: Development
+  MasterKey: ${MASTER_KEY:-c2FtcGxlIG1hc3RlciBrZXksIG5vdCBhIHNlY3JldCE=} # gitleaks:allow
+
+x-worker: &worker
+  build:
+    context: .
+    args:
+      PROJECT: IdentityProvider.Worker
+
+x-prepared-database: &prepared-database
+  seed:
+    condition: service_completed_successfully
 
 services:
   postgres:
@@ -25,17 +37,43 @@ services:
       timeout: 5s
       retries: 20
 
+  migrate:
+    <<: *worker
+    command: ["migrate"]
+    environment:
+      <<: *owner
+      RolePasswords__Server: ${SERVER_DB_PASSWORD:-local_only_server}
+      RolePasswords__Api: ${API_DB_PASSWORD:-local_only_api}
+      RolePasswords__Worker: ${WORKER_DB_PASSWORD:-local_only_worker}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  seed:
+    <<: *worker
+    command: ["seed"]
+    environment:
+      <<: [*owner, *master-key]
+      SeedFile: /sample/seed.json
+    volumes:
+      - ./sample:/sample:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   server:
     build:
       context: .
       args:
         PROJECT: IdentityProvider.Server
     environment:
-      <<: *connection
+      <<: *master-key
+      ConnectionStrings__Postgres: Host=postgres;Database=identity_provider;Username=identity_server;Password='${SERVER_DB_PASSWORD:-local_only_server}';GSS Encryption Mode=Disable
+      PublicUrl: http://localhost:8090
       ASPNETCORE_HTTP_PORTS: 8090
     ports:
       - "127.0.0.1:8090:8090"
-    depends_on: *dependencies
+    depends_on: *prepared-database
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/health/ready"]
       interval: 5s
@@ -48,11 +86,11 @@ services:
       args:
         PROJECT: IdentityProvider.Api
     environment:
-      <<: *connection
+      ConnectionStrings__Postgres: Host=postgres;Database=identity_provider;Username=identity_api;Password='${API_DB_PASSWORD:-local_only_api}';GSS Encryption Mode=Disable
       ASPNETCORE_HTTP_PORTS: 8091
     ports:
       - "127.0.0.1:8091:8091"
-    depends_on: *dependencies
+    depends_on: *prepared-database
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8091/health/ready"]
       interval: 5s
@@ -60,13 +98,11 @@ services:
       retries: 20
 
   worker:
-    build:
-      context: .
-      args:
-        PROJECT: IdentityProvider.Worker
+    <<: *worker
     environment:
-      <<: *connection
-    depends_on: *dependencies
+      <<: *master-key
+      ConnectionStrings__Postgres: Host=postgres;Database=identity_provider;Username=identity_worker;Password='${WORKER_DB_PASSWORD:-local_only_worker}';GSS Encryption Mode=Disable
+    depends_on: *prepared-database
 
 volumes:
   postgres-data:
