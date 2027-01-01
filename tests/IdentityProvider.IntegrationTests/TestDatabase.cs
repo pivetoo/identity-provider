@@ -22,13 +22,7 @@ public sealed class TestDatabase : IAsyncLifetime
         Database = "identity_provider"
     }.ConnectionString;
 
-    public string Owner => ConnectionString("identity_owner");
-
-    public string Server => ConnectionString("identity_server");
-
-    public string Api => ConnectionString("identity_api");
-
-    public string Worker => ConnectionString("identity_worker");
+    public string Owner => As("identity_owner");
 
     public Dictionary<string, string?> MigrateSettings => new()
     {
@@ -45,6 +39,13 @@ public sealed class TestDatabase : IAsyncLifetime
         ["MasterKey"] = SigningKeyProtector.SampleMasterKey,
         ["SeedFile"] = Path.Combine(AppContext.BaseDirectory, "seed.json")
     };
+
+    public string As(string role) => new NpgsqlConnectionStringBuilder(Superuser)
+    {
+        Database = "identity_provider",
+        Username = role,
+        Password = Password
+    }.ConnectionString;
 
     public async ValueTask InitializeAsync()
     {
@@ -86,10 +87,35 @@ public sealed class TestDatabase : IAsyncLifetime
         return rows;
     }
 
-    private string ConnectionString(string user) => new NpgsqlConnectionStringBuilder(Superuser)
+    /// <summary>
+    /// Runs the statement in a transaction that is always undone. Returns the number of rows that it read or changed.
+    /// </summary>
+    public async Task<int> TryAsync(string role, string? tenant, string sql)
     {
-        Database = "identity_provider",
-        Username = user,
-        Password = Password
-    }.ConnectionString;
+        await using var connection = new NpgsqlConnection(As(role));
+        await connection.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+
+        if (tenant is not null)
+        {
+            await using var name = new NpgsqlCommand(
+                "SELECT set_config('identity.tenant_id', id::text, true) FROM tenants WHERE slug = $1", connection)
+            {
+                Parameters = { new() { Value = tenant } }
+            };
+            await name.ExecuteNonQueryAsync();
+        }
+
+        await using var command = new NpgsqlCommand(sql, connection);
+        await using var reader = await command.ExecuteReaderAsync();
+
+        var rows = 0;
+        while (await reader.ReadAsync())
+        {
+            rows++;
+        }
+
+        await reader.CloseAsync();
+        return Math.Max(rows, reader.RecordsAffected);
+    }
 }
