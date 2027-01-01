@@ -16,7 +16,9 @@ public class UnprotectedEndpointTests
     private static readonly string[] ServerEndpoints =
     [
         "* /health/live: public",
-        "* /health/ready: public"
+        "* /health/ready: public",
+        "GET /t/{slug}/.well-known/jwks.json: public",
+        "GET /t/{slug}/.well-known/openid-configuration: public"
     ];
 
     private static readonly string[] ApiEndpoints =

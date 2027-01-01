@@ -28,8 +28,9 @@ public static class DependencyInjection
             ProviderDbContext.ConfigureModel(options);
         });
         services.AddScoped<TenantDatabase>();
+        // A failed command already throws. The first migration always logs one, when it looks for its own history.
         services.AddLogging(logging =>
-            logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning));
+            logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.None));
 
         services.AddHealthChecks().AddCheck<PostgresHealthCheck>(
             "postgres", tags: [HealthEndpoints.ReadinessTag], timeout: PostgresHealthCheck.Timeout);

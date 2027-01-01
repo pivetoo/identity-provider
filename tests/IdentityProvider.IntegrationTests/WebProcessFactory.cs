@@ -14,6 +14,7 @@ public sealed class WebProcessFactory<TProgram>(
         builder.UseEnvironment(environment);
         builder.UseSetting("ConnectionStrings:Postgres", postgres);
         builder.UseSetting("MasterKey", SigningKeyProtector.SampleMasterKey);
+        builder.UseSetting("PublicUrl", "http://localhost:8090");
 
         foreach (var (name, value) in settings ?? [])
         {
