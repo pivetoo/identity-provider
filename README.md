@@ -47,11 +47,11 @@ dotnet test --filter-not-trait "Requires=Docker"
 
 | Project | Responsibility |
 |---|---|
-| `IdentityProvider.Server` | Will have the sign-in pages and the OpenID Connect endpoints |
-| `IdentityProvider.Api` | Will have the management of users |
-| `IdentityProvider.Worker` | Will send e-mails, rotate keys and delete expired data |
-| `IdentityProvider.Domain` | Validation and state rules, with no infrastructure dependencies |
-| `IdentityProvider.Infrastructure` | Database access and health checks, shared by the three processes |
+| `IdentityProvider.Server` | Web process on port 8090, with health checks |
+| `IdentityProvider.Api` | Web process on port 8091, with health checks |
+| `IdentityProvider.Worker` | Background process, with no work yet |
+| `IdentityProvider.Domain` | Empty for now. Tests reject infrastructure packages and direct use of files or the network |
+| `IdentityProvider.Infrastructure` | Database connection and health checks, shared by the three processes |
 
 ## License
 
