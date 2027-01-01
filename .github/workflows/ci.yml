@@ -29,6 +29,8 @@ jobs:
       - run: docker compose up --build --detach --wait --wait-timeout 180
       - run: curl --fail --silent --show-error http://127.0.0.1:8090/health/ready
       - run: curl --fail --silent --show-error http://127.0.0.1:8091/health/ready
+      - run: curl --fail --silent --show-error http://127.0.0.1:8090/t/acme/.well-known/jwks.json
+      - run: curl --fail --silent --show-error http://127.0.0.1:8090/t/globex/.well-known/jwks.json
       - name: Check that no process runs as root
         run: |
           for service in server api worker; do
