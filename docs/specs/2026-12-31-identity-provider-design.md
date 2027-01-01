@@ -163,8 +163,8 @@ These rules drive every design choice and every test.
 | Role | Can | Cannot |
 |---|---|---|
 | `Server` | Sign people in, issue and revoke tokens, queue e-mails, change a password through a reset link | Create users or clients, write signing keys |
-| `Api` | Manage users, revoke their sessions and grants, read public keys | Read private keys, password hashes, tokens or e-mails |
-| `Worker` | Create and rotate keys, send e-mails, create reset links, delete expired rows | Read password hashes, create users or clients |
+| `Api` | Manage users, revoke their sessions and grants, read public keys | Read private keys, password hashes, tokens or the e-mail queue |
+| `Worker` | Create and rotate keys, send e-mails, create reset links, delete expired rows, revoke grants when a key is compromised | Read password hashes, create users or clients |
 
 - Foreign keys between tenant tables include `tenant_id`, so a row cannot reference another tenant's row.
 - Two tables have no policy, and the catalog test in section 12 names them as the only exceptions. `tenants` holds the id, the slug and the name; every process can only read it, and the `Worker` uses it to visit one tenant at a time. `server_keys` holds the encrypted keys that protect forms and sign-in requests for the whole server; each protected value is bound to its tenant, so it is useless in another.
@@ -390,7 +390,7 @@ This table is the core of the project. Each row becomes at least one test, named
 | 16 | Use an ID token as an access token | `401` | 2 |
 | 17 | Use a refresh token twice, one after the other | `invalid_grant`, and the newest token stops working | 3 |
 | 18 | Use a refresh token in 50 simultaneous requests | One success at most, and the grant ends revoked | 3 |
-| 19 | Refresh after sign-out, deactivation or password change | `invalid_grant` | 3 |
+| 19 | Refresh after sign-out, deactivation or password change | `invalid_grant` | 3, 4, 5 |
 | 20 | Use the access token at userinfo after sign-out | `401` | 3 |
 | 21 | Sign the user out from another site, with no hint or with another session's hint | Confirmation page | 3 |
 | **Password recovery** | | | |
@@ -476,9 +476,9 @@ Every table except `tenants` and `server_keys` has a `tenant_id`, which is part 
 | 0 | Skeleton, Compose, CI, health checks | Starts with one command and CI passes |
 | 1 | `Api` and `Worker`, tenants, users, clients, encrypted keys, discovery, JWKS, e-mail delivery | Attacks 5, 6, 26 and 27 pass; an e-mail queued while the mail server is down arrives when it returns |
 | 2 | Authorization, sign-in page, code exchange, userinfo, sample application | A script signs in to the sample application in CI; attacks 4 and 7 to 16 pass; the first conformance result is published |
-| 3 | Refresh, revocation, sign-out, refresh in the sample application | Attacks 17 to 21 pass; revoking a grant ends the sample application's session on its next refresh |
-| 4 | Password recovery | Attacks 28 to 32 pass |
-| 5 | Client credentials and the management of users in the `Api` | Attacks 1 to 3 pass on every endpoint |
+| 3 | Refresh, revocation, sign-out, refresh in the sample application | Attacks 17 to 21 pass, 19 only for sign-out; revoking a grant ends the sample application's session on its next refresh |
+| 4 | Password recovery | Attacks 28 to 32 pass, and 19 after a password reset |
+| 5 | Client credentials and the management of users in the `Api` | Attacks 1 to 3 pass on every endpoint, and 19 after deactivation or a password set through the `Api` |
 | 6 | Key rotation, abuse limits | A key rotates while a client keeps working; attacks 22 to 25 pass |
 | 7 | Conformance and presentation | Every module of the plan passes or is explained; README and video are ready |
 
