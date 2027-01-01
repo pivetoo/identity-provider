@@ -79,7 +79,7 @@ public class MigrateCommandTests(TestDatabase database)
             Assert.True(exitCode == 0, output);
             Assert.DoesNotContain("secret", output);
 
-            var worker = new NpgsqlConnectionStringBuilder(database.Worker) { Password = settings["RolePasswords:Worker"] };
+            var worker = new NpgsqlConnectionStringBuilder(database.As("identity_worker")) { Password = settings["RolePasswords:Worker"] };
             Assert.Equal(["identity_worker"], await TestDatabase.QueryAsync(worker.ConnectionString, "SELECT current_user"));
         }
         finally
