@@ -1,6 +1,9 @@
 using IdentityProvider.Infrastructure.Health;
+using IdentityProvider.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace IdentityProvider.Infrastructure;
@@ -11,25 +14,51 @@ public static class DependencyInjection
 
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        var dataSource = CreateDataSource(configuration[PostgresSetting]);
+        var dataSource = CreateDataSource(configuration.GetRequiredSetting(PostgresSetting));
 
         // Registered through a factory so that the container disposes it.
         services.AddSingleton(_ => dataSource);
         services.AddSingleton<PostgresHealthCheck>();
 
-        services.AddHealthChecks()
-            .AddCheck<PostgresHealthCheck>("postgres", tags: [HealthEndpoints.ReadinessTag], timeout: PostgresHealthCheck.Timeout);
+        services.AddDbContext<ProviderDbContext>(options =>
+        {
+            options.UseNpgsql(dataSource, postgres => postgres.MigrationsHistoryTable("migrations_history"));
+            ProviderDbContext.ConfigureModel(options);
+        });
+        services.AddScoped<TenantDatabase>();
+        services.AddLogging(logging =>
+            logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning));
+
+        services.AddHealthChecks().AddCheck<PostgresHealthCheck>(
+            "postgres", tags: [HealthEndpoints.ReadinessTag], timeout: PostgresHealthCheck.Timeout);
 
         return services;
     }
 
-    private static NpgsqlDataSource CreateDataSource(string? connectionString)
+    /// <summary>Creates the process roles and updates the tables. Needs the connection of the owner.</summary>
+    public static async Task MigrateDatabaseAsync(this IServiceProvider services)
     {
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            throw new InvalidOperationException($"Setting '{PostgresSetting}' is required.");
-        }
+        await using var scope = services.CreateAsyncScope();
+        var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+        var context = scope.ServiceProvider.GetRequiredService<ProviderDbContext>();
 
+        var serverPassword = configuration.GetRequiredSetting("RolePasswords:Server");
+        var apiPassword = configuration.GetRequiredSetting("RolePasswords:Api");
+        var workerPassword = configuration.GetRequiredSetting("RolePasswords:Worker");
+
+        await ProcessRoles.EnsureAsync(context, ProcessRoles.Server, serverPassword);
+        await ProcessRoles.EnsureAsync(context, ProcessRoles.Api, apiPassword);
+        await ProcessRoles.EnsureAsync(context, ProcessRoles.Worker, workerPassword);
+        await context.Database.MigrateAsync();
+    }
+
+    internal static string GetRequiredSetting(this IConfiguration configuration, string name) =>
+        configuration[name] is { } value && !string.IsNullOrWhiteSpace(value)
+            ? value
+            : throw new InvalidOperationException($"Setting '{name}' is required.");
+
+    private static NpgsqlDataSource CreateDataSource(string connectionString)
+    {
         try
         {
             return NpgsqlDataSource.Create(connectionString);
