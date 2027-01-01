@@ -1,5 +1,6 @@
 using IdentityProvider.Infrastructure.Health;
 using IdentityProvider.Infrastructure.Persistence;
+using IdentityProvider.Infrastructure.Seeding;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,6 +17,7 @@ public static class DependencyInjection
     {
         var dataSource = CreateDataSource(configuration.GetRequiredSetting(PostgresSetting));
 
+        services.AddSingleton(TimeProvider.System);
         // Registered through a factory so that the container disposes it.
         services.AddSingleton(_ => dataSource);
         services.AddSingleton<PostgresHealthCheck>();
@@ -50,6 +52,21 @@ public static class DependencyInjection
         await ProcessRoles.EnsureAsync(context, ProcessRoles.Api, apiPassword);
         await ProcessRoles.EnsureAsync(context, ProcessRoles.Worker, workerPassword);
         await context.Database.MigrateAsync();
+    }
+
+    /// <summary>Creates what is missing from the file in the SeedFile setting. Needs the connection of the owner.</summary>
+    public static async Task SeedDatabaseAsync(this IServiceProvider services)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var file = scope.ServiceProvider.GetRequiredService<IConfiguration>().GetRequiredSetting("SeedFile");
+        var tenants = new ConfigurationBuilder().AddJsonFile(Path.GetFullPath(file)).Build()
+            .GetRequiredSection("Tenants").Get<SeedTenant[]>(options => options.ErrorOnUnknownConfiguration = true);
+
+        var seeder = ActivatorUtilities.CreateInstance<Seeder>(scope.ServiceProvider);
+        foreach (var tenant in tenants ?? [])
+        {
+            await seeder.SeedAsync(tenant, CancellationToken.None);
+        }
     }
 
     internal static string GetRequiredSetting(this IConfiguration configuration, string name) =>

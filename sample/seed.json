@@ -1,0 +1,41 @@
+// Sample data for local use only: these passwords and secrets are public.
+{
+  "Tenants": [
+    {
+      "Slug": "acme",
+      "Name": "Acme",
+      "Users": [
+        { "Email": "maria@example.com", "Name": "Maria Silva", "Password": "local-only-acme" }
+      ],
+      "Clients": [
+        {
+          "ClientId": "sample-app",
+          "Type": "Confidential",
+          "Secret": "local-only-secret-of-the-acme-sample-app",
+          "GrantTypes": [ "AuthorizationCode", "RefreshToken" ],
+          "Scopes": [ "openid", "profile", "email", "offline_access" ],
+          "RedirectUris": [ "http://localhost:8092/signin-oidc" ],
+          "PostLogoutRedirectUris": [ "http://localhost:8092/signout-callback-oidc" ]
+        }
+      ]
+    },
+    {
+      "Slug": "globex",
+      "Name": "Globex",
+      "Users": [
+        { "Email": "maria@example.com", "Name": "Maria Silva", "Password": "local-only-globex" }
+      ],
+      "Clients": [
+        {
+          "ClientId": "sample-app",
+          "Type": "Confidential",
+          "Secret": "local-only-secret-of-the-globex-sample-app",
+          "GrantTypes": [ "AuthorizationCode", "RefreshToken" ],
+          "Scopes": [ "openid", "profile", "email", "offline_access" ],
+          "RedirectUris": [ "http://localhost:8093/signin-oidc" ],
+          "PostLogoutRedirectUris": [ "http://localhost:8093/signout-callback-oidc" ]
+        }
+      ]
+    }
+  ]
+}
