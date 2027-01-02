@@ -32,7 +32,8 @@ namespace IdentityProvider.Infrastructure.Persistence.Migrations
                 GRANT SELECT ON users, clients, client_uris, signing_keys TO identity_server;
                 GRANT UPDATE (password_hash, email_verified) ON users TO identity_server;
 
-                GRANT SELECT (id, tenant_id, email, email_verified, name, active), INSERT,
+                GRANT SELECT (id, tenant_id, email, email_verified, name, active),
+                    INSERT (id, tenant_id, email, name, password_hash, active),
                     UPDATE (password_hash, active) ON users TO identity_api;
                 GRANT SELECT (kid, tenant_id, public_key, status, activates_at, retired_at) ON signing_keys TO identity_api;
 

@@ -14,6 +14,8 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.Property(user => user.Id).ValueGeneratedNever();
         builder.Property(user => user.Email).HasMaxLength(User.MaxEmailLength);
+        // A default lets the Api create users without permission to write this column.
+        builder.Property(user => user.EmailVerified).HasDefaultValue(false);
         builder.HasIndex(user => new { user.TenantId, user.Email }).IsUnique();
         builder.HasOne<Tenant>().WithMany().HasForeignKey(user => user.TenantId).OnDelete(DeleteBehavior.Restrict);
     }

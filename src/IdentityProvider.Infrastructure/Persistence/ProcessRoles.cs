@@ -14,17 +14,22 @@ internal static class ProcessRoles
     {
         await context.Database.OpenConnectionAsync();
 
-        var canSkipIsolation = await context.Database
-            .SqlQuery<bool?>($"SELECT rolsuper OR rolbypassrls AS \"Value\" FROM pg_roles WHERE rolname = {role}")
+        var hasTooMuchPower = await context.Database
+            .SqlQuery<bool?>(
+                $"""
+                SELECT rolsuper OR rolbypassrls OR EXISTS (SELECT FROM pg_auth_members WHERE member = r.oid) AS "Value"
+                FROM pg_roles r WHERE rolname = {role}
+                """)
             .SingleOrDefaultAsync();
 
-        if (canSkipIsolation == true)
+        if (hasTooMuchPower == true)
         {
-            throw new InvalidOperationException($"Database role '{role}' must not skip row-level security.");
+            throw new InvalidOperationException(
+                $"Database role '{role}' must not skip row-level security or be a member of another role.");
         }
 
         // These commands do not accept parameters, so PostgreSQL itself quotes the values.
-        var command = canSkipIsolation is null ? "CREATE ROLE %I LOGIN PASSWORD %L" : "ALTER ROLE %I LOGIN PASSWORD %L";
+        var command = hasTooMuchPower is null ? "CREATE ROLE %I LOGIN PASSWORD %L" : "ALTER ROLE %I LOGIN PASSWORD %L";
         var sql = await context.Database
             .SqlQuery<string>($"SELECT format({command}, {role}, {password}) AS \"Value\"")
             .SingleAsync();
