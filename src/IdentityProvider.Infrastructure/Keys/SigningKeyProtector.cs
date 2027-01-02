@@ -29,6 +29,9 @@ public sealed class SigningKeyProtector
             : throw new InvalidOperationException($"Setting '{MasterKeySetting}' must be {MasterKeySize} bytes in base64.");
     }
 
+    /// <summary>Compares the bytes, because the same key can be written in base64 in more than one way.</summary>
+    internal bool UsesSampleKey => _masterKey.AsSpan().SequenceEqual(Convert.FromBase64String(SampleMasterKey));
+
     /// <summary>The result only decrypts for the same tenant and key id.</summary>
     /// <returns>Nonce, tag and encrypted key.</returns>
     public byte[] Encrypt(ReadOnlySpan<byte> privateKey, Guid tenantId, Guid kid)
@@ -66,14 +69,14 @@ public static class SigningKeyProtectorSetup
     public static IServiceCollection AddSigningKeyProtector(
         this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
-        var masterKey = configuration.GetRequiredSetting(SigningKeyProtector.MasterKeySetting);
+        var protector = new SigningKeyProtector(configuration.GetRequiredSetting(SigningKeyProtector.MasterKeySetting));
 
-        if (masterKey == SigningKeyProtector.SampleMasterKey && !environment.IsDevelopment())
+        if (protector.UsesSampleKey && !environment.IsDevelopment())
         {
             throw new InvalidOperationException(
                 $"Setting '{SigningKeyProtector.MasterKeySetting}' has the public sample value, which only development accepts.");
         }
 
-        return services.AddSingleton(new SigningKeyProtector(masterKey));
+        return services.AddSingleton(protector);
     }
 }
