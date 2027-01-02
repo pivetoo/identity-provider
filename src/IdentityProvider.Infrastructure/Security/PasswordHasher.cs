@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using NSec.Cryptography;
 
 namespace IdentityProvider.Infrastructure.Security;
@@ -20,7 +21,9 @@ internal static class PasswordHasher
     public static string Hash(string password)
     {
         var salt = RandomNumberGenerator.GetBytes(SaltSize);
-        var hash = Algorithm.DeriveBytes(password, salt, HashSize);
+
+        // Given a string, NSec hashes its UTF-16 bytes, and no other library would recognize the result.
+        var hash = Algorithm.DeriveBytes(Encoding.UTF8.GetBytes(password), salt, HashSize);
 
         return $"$argon2id$v=19$m={Memory},t={Iterations},p={Threads}${Encode(salt)}${Encode(hash)}";
     }

@@ -69,13 +69,9 @@ public class SeedCommandTests(TestDatabase database)
         var password = Assert.Single(await TestDatabase.QueryAsync(
             database.ProviderSuperuser,
             "SELECT password_hash FROM users u JOIN tenants t ON t.id = u.tenant_id WHERE slug = 'acme'")).Split('$');
-        var argon2 = PasswordBasedKeyDerivationAlgorithm.Argon2id(
-            new Argon2Parameters { MemorySize = 19456, NumberOfPasses = 2, DegreeOfParallelism = 1 });
 
         Assert.Equal(["", "argon2id", "v=19", "m=19456,t=2,p=1"], password[..4]);
-        Assert.Equal(
-            Convert.ToBase64String(argon2.DeriveBytes("local-only-acme", Convert.FromBase64String(Pad(password[4])), 32)),
-            Pad(password[5]));
+        Assert.Equal(Argon2("local-only-acme", Convert.FromBase64String(Pad(password[4]))), Pad(password[5]));
 
         Assert.Equal(
             [Convert.ToHexStringLower(SHA256.HashData("local-only-secret-of-the-acme-sample-app"u8))],
@@ -83,6 +79,20 @@ public class SeedCommandTests(TestDatabase database)
                 database.ProviderSuperuser,
                 "SELECT encode(secret_hash, 'hex') FROM clients c JOIN tenants t ON t.id = c.tenant_id WHERE slug = 'acme'"));
     }
+
+    [Fact]
+    public void Expects_the_password_hash_that_other_libraries_create()
+    {
+        // Created with argon2-cffi 25.1.0, from the password in UTF-8.
+        byte[] salt = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+
+        Assert.Equal("543j9FvnrHEstOzlLREqwX0HR7W/2zWZupznXkvsXBg=", Argon2("a pässword with äccents", salt));
+    }
+
+    private static string Argon2(string password, byte[] salt) =>
+        Convert.ToBase64String(PasswordBasedKeyDerivationAlgorithm
+            .Argon2id(new Argon2Parameters { MemorySize = 19456, NumberOfPasses = 2, DegreeOfParallelism = 1 })
+            .DeriveBytes(Encoding.UTF8.GetBytes(password), salt, 32));
 
     [Fact]
     public async Task Stores_private_keys_encrypted_for_their_tenant()
