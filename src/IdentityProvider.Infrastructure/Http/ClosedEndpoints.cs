@@ -22,13 +22,15 @@ public static class ClosedEndpoints
         public Task HandleAsync(
             RequestDelegate next, HttpContext context, AuthorizationPolicy policy, PolicyAuthorizationResult result)
         {
-            // Without an endpoint there is nothing to protect, and the answer is 404.
-            if (result.Succeeded || context.GetEndpoint() is null)
+            if (result.Succeeded)
             {
                 return next(context);
             }
 
-            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            // Without an endpoint the answer is 404. Calling next would let a later middleware answer without protection.
+            context.Response.StatusCode = context.GetEndpoint() is null
+                ? StatusCodes.Status404NotFound
+                : StatusCodes.Status401Unauthorized;
             return Task.CompletedTask;
         }
     }

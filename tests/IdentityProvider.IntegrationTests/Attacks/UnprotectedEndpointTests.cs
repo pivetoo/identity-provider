@@ -37,6 +37,7 @@ public class UnprotectedEndpointTests
     [InlineData("/forgotten", HttpStatusCode.Unauthorized)]
     [InlineData("/public", HttpStatusCode.OK)]
     [InlineData("/missing", HttpStatusCode.NotFound)]
+    [InlineData("/middleware", HttpStatusCode.NotFound)]
     public async Task An_endpoint_is_closed_unless_marked_as_public(string path, HttpStatusCode expected)
     {
         var builder = WebApplication.CreateSlimBuilder();
@@ -46,6 +47,7 @@ public class UnprotectedEndpointTests
         await using var app = builder.Build();
         app.MapGet("/forgotten", () => "secret");
         app.MapGet("/public", () => "public").AllowAnonymous();
+        app.Map("/middleware", branch => branch.Run(context => context.Response.WriteAsync("secret")));
         await app.StartAsync(TestContext.Current.CancellationToken);
 
         var response = await app.GetTestClient().GetAsync(path, TestContext.Current.CancellationToken);
@@ -70,8 +72,10 @@ public class UnprotectedEndpointTests
     private static string Methods(Endpoint endpoint) =>
         string.Join(",", endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["*"]);
 
+    // An endpoint with ShortCircuit answers before the authorization runs. Its metadata type is internal.
     private static string Access(Endpoint endpoint) =>
         endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null
+        || endpoint.Metadata.Any(item => item.GetType().Name == "ShortCircuitMetadata")
             ? "public"
             : endpoint.Metadata.GetMetadata<IAuthorizeData>()?.Policy ?? "closed";
 }
