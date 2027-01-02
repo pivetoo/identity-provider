@@ -2,7 +2,7 @@
 
 An OpenID Connect provider for .NET that serves several isolated tenants from one deployment, built to stay secure under attack.
 
-**Status:** early development. Tenants are isolated in the database and publish their signing keys; nobody can sign in yet. See the [design document](docs/specs/2026-12-31-identity-provider-design.md) for what is being built and why.
+**Status:** early development. Tenants are isolated in the database and publish their signing keys, and queued e-mails are delivered; nobody can sign in yet. See the [design document](docs/specs/2026-12-31-identity-provider-design.md) for what is being built and why.
 
 > This is a study project. It must not be used to protect real accounts. For a real product, use an established provider.
 
@@ -14,13 +14,14 @@ Requires Docker.
 docker compose up --build
 ```
 
-This prepares the database, creates two sample tenants from [sample/seed.json](sample/seed.json), `acme` and `globex`, and starts three processes:
+This prepares the database, creates two sample tenants from [sample/seed.json](sample/seed.json), `acme` and `globex`, and starts three processes and a mail server for testing:
 
 | Process | Address |
 |---|---|
 | `Server` | http://localhost:8090 |
 | `Api` | http://localhost:8091 |
-| `Worker` | None. It runs in the background and has no work to do yet |
+| `Worker` | None. It sends the queued e-mails in the background |
+| Mailpit | http://localhost:8025, where every e-mail can be read. None leaves your machine |
 
 Each tenant has its own issuer and its own keys:
 
@@ -45,12 +46,39 @@ A password cannot contain a single quote (`'`).
 
 ### Commands
 
-The `Worker` image has two commands, and Docker Compose runs both on every start:
+The `Worker` image has three commands. Docker Compose runs the first two on every start:
 
 | Command | Does |
 |---|---|
 | `migrate` | Creates or updates the tables and the database roles |
 | `seed` | Creates the tenants, users and applications that are missing. It never changes the ones that exist |
+| `mail test --tenant <slug> --to <address>` | Queues a test e-mail, which the running `Worker` sends |
+
+## E-mail
+
+With everything running, send a test e-mail and read it at http://localhost:8025:
+
+```sh
+docker compose run --rm --no-deps worker mail test --tenant acme --to you@example.com
+```
+
+- E-mails wait in a PostgreSQL table while the mail server or the `Worker` is down.
+- A failed delivery is tried again after 1, 5, 15 and 60 minutes, then abandoned and logged.
+- Several `Worker` processes can run at the same time without sending the same e-mail twice. If one stops right after sending, that e-mail can arrive again.
+- The `Worker` refuses to send without TLS, unless it is told to.
+- Rows are deleted after 24 hours, sent or not. So an e-mail is lost if the `Worker` stops for a day.
+
+These settings of the `worker` service in [docker-compose.yml](docker-compose.yml) choose the mail server:
+
+| Setting | Meaning |
+|---|---|
+| `Mail__Host` | Address of the mail server |
+| `Mail__Port` | `587` if missing |
+| `Mail__Security` | `StartTls` if missing. `Tls` encrypts from the first byte, and `None` sends in plain text, as Mailpit needs |
+| `Mail__From` | Address of the sender. The name is the one of the tenant |
+| `Mail__Username`, `Mail__Password` | Only if the mail server asks for them |
+
+With TLS, the certificate of the mail server must come from a trusted authority that publishes a revocation list. A private authority without one is refused.
 
 ## How tenants are isolated
 
@@ -74,7 +102,7 @@ These attacks are automated tests. The numbers are from the [design document](do
 
 ## Test
 
-Requires the .NET 10 SDK. Integration tests start PostgreSQL in a container.
+Requires the .NET 10 SDK. Integration tests start PostgreSQL and Mailpit in containers.
 
 ```sh
 dotnet test
@@ -92,9 +120,9 @@ dotnet test --filter-not-trait "Requires=Docker"
 |---|---|
 | `IdentityProvider.Server` | Web process on port 8090: issuer metadata and public keys of each tenant |
 | `IdentityProvider.Api` | Web process on port 8091, with health checks only |
-| `IdentityProvider.Worker` | Background process without work yet, and the `migrate` and `seed` commands |
-| `IdentityProvider.Domain` | Rules of tenants, users, applications and keys. Tests reject infrastructure packages and direct use of files or the network |
-| `IdentityProvider.Infrastructure` | Database, tenant isolation, encryption of keys, password hashing and health checks |
+| `IdentityProvider.Worker` | Background process that sends the queued e-mails and deletes old ones, and the commands above |
+| `IdentityProvider.Domain` | Rules of tenants, users, applications, keys and e-mails. Tests reject infrastructure packages and direct use of files or the network |
+| `IdentityProvider.Infrastructure` | Database, tenant isolation, encryption of keys, password hashing, SMTP and health checks |
 
 ## License
 
