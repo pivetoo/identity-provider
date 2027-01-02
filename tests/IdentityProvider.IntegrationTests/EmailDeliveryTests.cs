@@ -136,6 +136,26 @@ public class EmailDeliveryTests(TestDatabase database, MailServer mail) : IClass
         Assert.Equal("1 attempts, sent", await StateAsync("goodbye@example.com"));
     }
 
+    [Fact]
+    public async Task A_sent_email_is_not_sent_again_when_the_database_connections_break()
+    {
+        using var server = new BrokenMailServer(answers: true)
+        {
+            OnReceived = () => TestDatabase.ExecuteAsync(
+                database.ProviderSuperuser,
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'identity_worker'")
+        };
+        await database.QueueEmailAsync("acme", "interrupted@example.com");
+        using var worker = new TestWorker(database.WorkerSettings(server.Port));
+
+        await worker.SendAllAsync();
+        worker.Clock.Advance(TimeSpan.FromMinutes(1));
+        await worker.SendAllAsync();
+
+        Assert.Equal(1, server.Accepted);
+        Assert.Equal("1 attempts, sent", await StateAsync("interrupted@example.com"));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("StartTls")]
@@ -149,10 +169,7 @@ public class EmailDeliveryTests(TestDatabase database, MailServer mail) : IClass
         settings["Mail:Security"] = security;
         using var worker = new TestWorker(settings);
 
-        var sending = worker.Get<EmailDispatcher>().RunOnceAsync(TestContext.Current.CancellationToken);
-        await Task.WhenAny(plain.Connected, sending);
-        worker.Clock.Advance(TimeSpan.FromSeconds(30));
-        await sending;
+        await worker.SendAllAsync();
 
         Assert.Equal(0, plain.Accepted);
         Assert.Equal("1 attempts, waiting", await StateAsync("secret@example.com"));
@@ -175,6 +192,27 @@ public class EmailDeliveryTests(TestDatabase database, MailServer mail) : IClass
         Assert.Equal([TestMessage], await mail.ReceivedByAsync("later@example.com"));
         Assert.Equal(
             [TestMessage.Replace("Acme", "Globex")], await mail.ReceivedByAsync("neighbor@example.com"));
+    }
+
+    [Theory]
+    [InlineData("-1", "now()", "now()")]
+    [InlineData("5", "now()", "now()")]
+    [InlineData("0", "'-infinity'", "now()")]
+    [InlineData("0", "'0044-03-15 BC'", "now()")]
+    [InlineData("0", "now()", "'200000-01-01'")]
+    public async Task The_queue_refuses_a_row_that_the_worker_could_not_read(
+        string attempts, string nextAttemptAt, string createdAt)
+    {
+        // A row like this would be first in line forever, and nothing else of its tenant would be sent.
+        var error = await Assert.ThrowsAsync<PostgresException>(() => database.TryAsync(
+            "identity_server", "acme",
+            $"""
+            INSERT INTO emails (id, tenant_id, kind, recipient, attempts, next_attempt_at, created_at)
+            SELECT uuidv7(), id, 'test', 'mallory@example.com', {attempts}, {nextAttemptAt}, {createdAt}
+            FROM tenants WHERE slug = 'acme'
+            """));
+
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
     }
 
     [Fact]
@@ -212,6 +250,7 @@ public class EmailDeliveryTests(TestDatabase database, MailServer mail) : IClass
     [Theory]
     [InlineData("unknown", "maria@example.com", "unknown")]
     [InlineData("acme", "maria", "maria")]
+    [InlineData("acme", "<maria@example.com>", "<maria@example.com>")]
     public async Task The_test_command_refuses_what_cannot_be_sent(string tenant, string recipient, string explanation)
     {
         var (exitCode, output) = await WorkerProcess.RunAsync(

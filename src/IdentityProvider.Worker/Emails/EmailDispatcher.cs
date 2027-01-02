@@ -7,14 +7,17 @@ using Microsoft.EntityFrameworkCore;
 namespace IdentityProvider.Worker.Emails;
 
 /// <summary>
-/// Sends the queued e-mails. One may arrive twice, for example if the worker stops right after the mail server
-/// accepted it, but it is never forgotten.
+/// Sends the queued e-mails. One may arrive more than once: whenever the confirmation of the mail server is not
+/// received or not saved, the e-mail is sent again.
 /// </summary>
 public sealed class EmailDispatcher(
     IServiceScopeFactory scopeFactory, MailSender sender, TimeProvider time, ILogger<EmailDispatcher> logger)
     : BackgroundService
 {
+    private const int SaveAttempts = 5;
+
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan SaveRetryInterval = TimeSpan.FromSeconds(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -81,7 +84,8 @@ public sealed class EmailDispatcher(
                     """).ToListAsync(cancellationToken);
                 var email = due.SingleOrDefault();
 
-                email?.StartAttempt(now);
+                // Read again, because waiting for the database must not shorten the time left to send.
+                email?.StartAttempt(time.GetUtcNow());
                 await context.SaveChangesAsync(cancellationToken);
                 return email;
             }, cancellationToken);
@@ -118,19 +122,33 @@ public sealed class EmailDispatcher(
             return;
         }
 
-        try
+        email.MarkSent(time.GetUtcNow());
+        await SaveSentAsync(tenant, email);
+    }
+
+    // Tried a few times, because giving up sends the e-mail again. Not cancelled during shutdown for the same reason.
+    private async Task SaveSentAsync(Tenant tenant, Email email)
+    {
+        for (var attempt = 1; attempt <= SaveAttempts; attempt++)
         {
-            // Saved even during shutdown: the mail server already has the message.
-            await InTenantAsync(tenant, context =>
+            try
             {
-                context.Attach(email);
-                email.MarkSent(time.GetUtcNow());
-                return context.SaveChangesAsync(CancellationToken.None);
-            }, CancellationToken.None);
-        }
-        catch (Exception exception)
-        {
-            logger.LogError(exception, "E-mail {EmailId} was sent, but may be sent again: this was not saved", email.Id);
+                await InTenantAsync(tenant, context => context.Emails
+                    .Where(row => row.Id == email.Id)
+                    .ExecuteUpdateAsync(row => row
+                        .SetProperty(saved => saved.SentAt, email.SentAt)
+                        .SetProperty(saved => saved.NextAttemptAt, email.NextAttemptAt)), CancellationToken.None);
+                return;
+            }
+            catch (Exception) when (attempt < SaveAttempts)
+            {
+                await Task.Delay(SaveRetryInterval);
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(
+                    exception, "E-mail {EmailId} was sent, but may be sent again: this could not be saved", email.Id);
+            }
         }
     }
 

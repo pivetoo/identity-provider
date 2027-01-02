@@ -25,6 +25,9 @@ internal sealed class BrokenMailServer : IDisposable
 
     public int Accepted { get; private set; }
 
+    /// <summary>Runs when a message was received, before the client is told.</summary>
+    public Func<Task> OnReceived { get; init; } = () => Task.CompletedTask;
+
     /// <summary>Completes when a client connects.</summary>
     public Task Connected => _connected.Task;
 
@@ -65,6 +68,7 @@ internal sealed class BrokenMailServer : IDisposable
             }
 
             Accepted++;
+            await OnReceived();
             await writer.WriteLineAsync("250 accepted");
         }
     }

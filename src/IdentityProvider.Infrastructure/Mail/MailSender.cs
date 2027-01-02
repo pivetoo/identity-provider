@@ -5,7 +5,7 @@ using MimeKit;
 
 namespace IdentityProvider.Infrastructure.Mail;
 
-/// <summary>Hands one message to the mail server. Any exception means that it was not accepted.</summary>
+/// <summary>Hands one message to the mail server. An exception means that the server did not confirm it.</summary>
 public sealed class MailSender(MailSettings settings, TimeProvider time)
 {
     /// <summary>
@@ -30,7 +30,7 @@ public sealed class MailSender(MailSettings settings, TimeProvider time)
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new TimeoutException($"The mail server did not accept the message in {Timeout.TotalSeconds} seconds.");
+            throw new TimeoutException($"The mail server did not confirm the message in {Timeout.TotalSeconds} seconds.");
         }
     }
 
