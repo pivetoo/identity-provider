@@ -37,6 +37,12 @@ services:
       timeout: 5s
       retries: 20
 
+  # Keeps every message instead of delivering it. They can be read at http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:v1.35.2
+    ports:
+      - "127.0.0.1:8025:8025"
+
   migrate:
     <<: *worker
     command: ["migrate"]
@@ -102,6 +108,11 @@ services:
     environment:
       <<: *master-key
       ConnectionStrings__Postgres: Host=postgres;Database=identity_provider;Username=identity_worker;Password='${WORKER_DB_PASSWORD:-local_only_worker}';GSS Encryption Mode=Disable
+      Mail__Host: mailpit
+      Mail__Port: 1025
+      # Mailpit has no certificate. Without this setting, the worker refuses to send without TLS.
+      Mail__Security: None
+      Mail__From: no-reply@example.com
     depends_on: *prepared-database
 
 volumes:
