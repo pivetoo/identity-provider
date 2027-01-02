@@ -27,6 +27,8 @@ namespace IdentityProvider.Infrastructure.Persistence.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("pk_emails", x => x.id);
+                    table.CheckConstraint("ck_emails_attempts", "attempts BETWEEN 0 AND 5 AND (attempts < 5 OR next_attempt_at IS NULL)");
+                    table.CheckConstraint("ck_emails_dates", "next_attempt_at BETWEEN '2000-01-01 00:00Z' AND '9999-01-01 00:00Z' AND created_at BETWEEN '2000-01-01 00:00Z' AND '9999-01-01 00:00Z'");
                     table.CheckConstraint("ck_emails_kind", "kind IN ('password_reset', 'password_changed', 'test')");
                     table.CheckConstraint("ck_emails_sent_at", "sent_at IS NULL OR next_attempt_at IS NULL");
                     table.ForeignKey(

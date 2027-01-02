@@ -164,6 +164,10 @@ namespace IdentityProvider.Infrastructure.Persistence.Migrations
 
                     b.ToTable("emails", null, t =>
                         {
+                            t.HasCheckConstraint("ck_emails_attempts", "attempts BETWEEN 0 AND 5 AND (attempts < 5 OR next_attempt_at IS NULL)");
+
+                            t.HasCheckConstraint("ck_emails_dates", "next_attempt_at BETWEEN '2000-01-01 00:00Z' AND '9999-01-01 00:00Z' AND created_at BETWEEN '2000-01-01 00:00Z' AND '9999-01-01 00:00Z'");
+
                             t.HasCheckConstraint("ck_emails_kind", "kind IN ('password_reset', 'password_changed', 'test')");
 
                             t.HasCheckConstraint("ck_emails_sent_at", "sent_at IS NULL OR next_attempt_at IS NULL");

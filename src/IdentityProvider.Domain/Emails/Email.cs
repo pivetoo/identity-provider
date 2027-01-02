@@ -12,6 +12,8 @@ public sealed class Email
     private static readonly TimeSpan[] Waits =
         [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(60)];
 
+    public static readonly int MaxAttempts = Waits.Length + 1;
+
     public Email(Guid id, Guid tenantId, EmailKind kind, string recipient, DateTimeOffset createdAt)
     {
         Id = id;
@@ -22,7 +24,7 @@ public sealed class Email
         CreatedAt = createdAt;
     }
 
-    /// <summary>Used to read the queue, without validation: one bad row must not keep the others from being read.</summary>
+    /// <summary>Used to read the queue, without validation: a bad address must fail when sending, not when reading.</summary>
     private Email() => Recipient = "";
 
     public Guid Id { get; private set; }
