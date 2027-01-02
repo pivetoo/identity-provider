@@ -16,7 +16,10 @@ public class ForgottenPolicyTests(TestDatabase database)
             FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace
             WHERE relkind IN ('r', 'p', 'v', 'm', 'f') AND nspname <> 'information_schema' AND nspname NOT LIKE 'pg\_%'
         )
-        SELECT relname || ': no tenant' FROM tables WHERE tenant IS NULL
+        SELECT relname || ': no tenant, only ' || (
+            SELECT string_agg(attname, ', ' ORDER BY attnum) FROM pg_attribute
+            WHERE attrelid = tables.oid AND attnum > 0 AND NOT attisdropped)
+        FROM tables WHERE tenant IS NULL
         UNION ALL
         SELECT relname || ': row-level security is not enabled and forced' FROM tables WHERE NOT secured
         UNION ALL
@@ -29,6 +32,10 @@ public class ForgottenPolicyTests(TestDatabase database)
         SELECT source.relname || ': ' || conname || ' does not include the tenant'
         FROM pg_constraint JOIN tables source ON source.oid = conrelid JOIN tables target ON target.oid = confrelid
         WHERE contype = 'f' AND target.tenant IS NOT NULL AND NOT (source.tenant = ANY (conkey) AND target.tenant = ANY (confkey))
+        UNION ALL
+        SELECT relname || ': ' || indexrelid::regclass || ' is unique across tenants'
+        FROM pg_index JOIN tables ON oid = indrelid
+        WHERE indisunique AND NOT indisprimary AND tenant IS NOT NULL AND NOT tenant = ANY (indkey)
         UNION ALL
         SELECT proname || ': runs with the permissions of its owner'
         FROM pg_proc JOIN pg_namespace n ON n.oid = pronamespace
@@ -44,12 +51,30 @@ public class ForgottenPolicyTests(TestDatabase database)
             USING (tenant_id = NULLIF(current_setting('identity.tenant_id', true), '')::uuid);
         """;
 
+    /// <summary>
+    /// Every process can read the list of tenants, so it must hold nothing else. The history belongs to the migration
+    /// tool, and no process reads it.
+    /// </summary>
+    private static readonly string[] KnownProblems =
+    [
+        "migrations_history: no tenant, only migration_id, product_version",
+        "migrations_history: not exactly the tenant policy",
+        "migrations_history: row-level security is not enabled and forced",
+        "tenants: no tenant, only id, slug, name",
+        "tenants: not exactly the tenant policy",
+        "tenants: row-level security is not enabled and forced"
+    ];
+
     [Fact]
-    public async Task Only_the_known_tables_are_not_isolated()
-    {
-        // Every process can read the list of tenants. The history belongs to the migration tool, and no process reads it.
-        Assert.Equal(["migrations_history", "tenants"], (await FindProblemsAsync("")).Keys.Order());
-    }
+    public async Task Only_the_known_tables_are_not_isolated() =>
+        Assert.Equal(KnownProblems, await FindProblemsAsync(""));
+
+    [Theory]
+    [InlineData("ALTER TABLE tenants ADD COLUMN smtp_password text")]
+    [InlineData("ALTER TABLE tenants ADD COLUMN contact_id uuid REFERENCES users (id)")]
+    [InlineData("ALTER TABLE migrations_history ADD COLUMN email text")]
+    public async Task A_known_table_cannot_grow_unnoticed(string change) =>
+        Assert.NotEqual(KnownProblems, await FindProblemsAsync(change));
 
     [Theory]
     [InlineData(Table, "row-level security is not enabled and forced")]
@@ -61,16 +86,17 @@ public class ForgottenPolicyTests(TestDatabase database)
     [InlineData("CREATE MATERIALIZED VIEW forgotten AS SELECT tenant_id, email FROM users;", "no tenant")]
     [InlineData("CREATE VIEW forgotten AS SELECT tenant_id, email FROM users;", "no tenant")]
     [InlineData("CREATE TABLE forgotten (tenant_id uuid NOT NULL, client_id uuid REFERENCES clients (id));" + Secured + Policy, "forgotten_client_id_fkey does not include the tenant")]
+    [InlineData(Table + Secured + Policy + "CREATE UNIQUE INDEX forgotten_user ON forgotten (user_id);", "forgotten_user is unique across tenants")]
     [InlineData("CREATE FUNCTION forgotten() RETURNS bigint LANGUAGE sql SECURITY DEFINER AS 'SELECT count(*) FROM users';", "runs with the permissions of its owner")]
     public async Task A_forgotten_protection_is_found(string change, string problem) =>
-        Assert.Contains(problem, (await FindProblemsAsync(change))["forgotten"]);
+        Assert.Contains(await FindProblemsAsync(change), found => found.StartsWith($"forgotten: {problem}"));
 
     [Fact]
     public async Task A_protected_table_has_no_problem() =>
-        Assert.DoesNotContain("forgotten", (await FindProblemsAsync(Table + Secured + Policy)).Keys);
+        Assert.Equal(KnownProblems, await FindProblemsAsync(Table + Secured + Policy));
 
     /// <summary>Makes the change, looks for problems and undoes the change.</summary>
-    private async Task<Dictionary<string, string[]>> FindProblemsAsync(string change)
+    private async Task<string[]> FindProblemsAsync(string change)
     {
         await using var connection = new NpgsqlConnection(database.Owner);
         await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -85,13 +111,12 @@ public class ForgottenPolicyTests(TestDatabase database)
         await using var query = new NpgsqlCommand(Problems, connection);
         await using var reader = await query.ExecuteReaderAsync(TestContext.Current.CancellationToken);
 
-        var problems = new List<string[]>();
+        var problems = new List<string>();
         while (await reader.ReadAsync(TestContext.Current.CancellationToken))
         {
-            problems.Add(reader.GetString(0).Split(": ", 2));
+            problems.Add(reader.GetString(0));
         }
 
-        return problems.GroupBy(problem => problem[0], problem => problem[1])
-            .ToDictionary(group => group.Key, group => group.ToArray());
+        return [.. problems.Order(StringComparer.Ordinal)];
     }
 }
