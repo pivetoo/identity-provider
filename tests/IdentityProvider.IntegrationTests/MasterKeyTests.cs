@@ -14,6 +14,9 @@ public class MasterKeyTests
     [InlineData("Production", null)]
     [InlineData("Production", SigningKeyProtector.SampleMasterKey)]
     [InlineData("Staging", SigningKeyProtector.SampleMasterKey)]
+    [InlineData("Production", SigningKeyProtector.SampleMasterKey + "\n")]
+    [InlineData("Production", " " + SigningKeyProtector.SampleMasterKey)]
+    [InlineData("Production", "c2FtcGxlIG1hc3RlciBrZXksIG5vdCBhIHNlY3JldCF=")] // Other unused bits, same key.
     public async Task Server_refuses_to_start_with_a_bad_master_key(string environment, string? masterKey)
     {
         await using var factory = new WebProcessFactory<Server.Program>(
@@ -28,6 +31,7 @@ public class MasterKeyTests
     [InlineData("Development", null)]
     [InlineData("Production", "not_base64_secret!")]
     [InlineData("Production", SigningKeyProtector.SampleMasterKey)]
+    [InlineData("Production", SigningKeyProtector.SampleMasterKey + " ")]
     public async Task Worker_and_seed_refuse_to_start_with_a_bad_master_key(string environment, string? masterKey)
     {
         var settings = new Dictionary<string, string?>
