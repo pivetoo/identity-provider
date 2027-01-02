@@ -6,6 +6,9 @@ public sealed class User
     public const int MinPasswordLength = 15;
     public const int MaxPasswordLength = 128;
 
+    // They have a meaning of their own in the headers of a message, such as starting another address.
+    private const string SpecialCharacters = "<>()[],;:\\\"";
+
     public User(Guid id, Guid tenantId, string email, string name, string passwordHash)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -40,7 +43,8 @@ public sealed class User
             && at == email.LastIndexOf('@')
             && at < email.Length - 1
             && email.Length <= MaxEmailLength
-            && !email.Any(character => char.IsWhiteSpace(character) || char.IsControl(character));
+            && !email.Any(character =>
+                char.IsWhiteSpace(character) || char.IsControl(character) || SpecialCharacters.Contains(character));
 
         return valid
             ? email.ToLowerInvariant()
