@@ -11,7 +11,10 @@ public sealed class TenantDatabase(ProviderDbContext context)
             ? await context.Tenants.SingleOrDefaultAsync(tenant => tenant.Slug == slug, cancellationToken)
             : null;
 
-    /// <summary>Runs the work in a transaction that names the tenant. The name ends with the transaction.</summary>
+    /// <summary>
+    /// Runs the work in a transaction that names the tenant. The name ends with the transaction, and so does what the
+    /// context remembers: it would answer from memory for another tenant.
+    /// </summary>
     public async Task<T> InTenantAsync<T>(
         Guid tenantId, Func<ProviderDbContext, Task<T>> work, CancellationToken cancellationToken)
     {
@@ -19,9 +22,16 @@ public sealed class TenantDatabase(ProviderDbContext context)
         await context.Database.ExecuteSqlAsync(
             $"SELECT set_config('identity.tenant_id', {tenantId.ToString()}, true)", cancellationToken);
 
-        var result = await work(context);
+        try
+        {
+            var result = await work(context);
 
-        await transaction.CommitAsync(cancellationToken);
-        return result;
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        }
+        finally
+        {
+            context.ChangeTracker.Clear();
+        }
     }
 }

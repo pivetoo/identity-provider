@@ -1,3 +1,6 @@
+using IdentityProvider.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace IdentityProvider.IntegrationTests.Attacks;
@@ -46,24 +49,39 @@ public class TenantTableTests(TestDatabase database)
     public async Task A_pooled_connection_does_not_carry_the_tenant_to_its_next_use()
     {
         // One connection, and without the cleanup that the driver does when a connection returns to the pool.
-        var pool = new NpgsqlConnectionStringBuilder(database.As("identity_server"))
-        {
-            MaxPoolSize = 1,
-            NoResetOnClose = true
-        }.ConnectionString;
+        await using var server = new WebProcessFactory<Server.Program>(
+            new NpgsqlConnectionStringBuilder(database.As("identity_server"))
+            {
+                MaxPoolSize = 1,
+                NoResetOnClose = true
+            }.ConnectionString);
+        await using var scope = server.Services.CreateAsyncScope();
+        var tenants = scope.ServiceProvider.GetRequiredService<TenantDatabase>();
+        var context = scope.ServiceProvider.GetRequiredService<ProviderDbContext>();
+        var cancellation = TestContext.Current.CancellationToken;
+        var acme = await tenants.FindTenantAsync("acme", cancellation);
 
-        var first = await TestDatabase.QueryAsync(
-            pool,
-            """
-            BEGIN;
-            SELECT set_config('identity.tenant_id', id::text, true) FROM tenants WHERE slug = 'acme';
-            COMMIT;
-            """);
-        var second = await TestDatabase.QueryAsync(
-            pool, "SELECT count(*), current_setting('identity.tenant_id', true) FROM users");
+        Assert.Equal(1, await tenants.InTenantAsync(acme!.Id, db => db.Users.CountAsync(cancellation), cancellation));
+        Assert.Equal(0, await context.Users.CountAsync(cancellation));
+    }
 
-        Assert.Single(first);
-        Assert.Equal(["0|"], second);
+    [Fact]
+    public async Task A_row_loaded_for_one_tenant_is_not_found_by_another()
+    {
+        // FindAsync answers from memory when the row was already loaded, without asking the database.
+        await using var server = new WebProcessFactory<Server.Program>(database.As("identity_server"));
+        await using var scope = server.Services.CreateAsyncScope();
+        var tenants = scope.ServiceProvider.GetRequiredService<TenantDatabase>();
+        var context = scope.ServiceProvider.GetRequiredService<ProviderDbContext>();
+        var cancellation = TestContext.Current.CancellationToken;
+        var acme = await tenants.FindTenantAsync("acme", cancellation);
+        var globex = await tenants.FindTenantAsync("globex", cancellation);
+
+        var maria = await tenants.InTenantAsync(acme!.Id, db => db.Users.SingleAsync(cancellation), cancellation);
+
+        Assert.Null(await tenants.InTenantAsync(
+            globex!.Id, db => db.Users.FindAsync([maria.Id], cancellation).AsTask(), cancellation));
+        Assert.Null(await context.Users.FindAsync([maria.Id], cancellation));
     }
 
     [Theory]
@@ -79,8 +97,8 @@ public class TenantTableTests(TestDatabase database)
     {
         static string Insert(string tenant) =>
             $"""
-            INSERT INTO users (id, tenant_id, email, email_verified, name, password_hash, active)
-            SELECT uuidv7(), id, 'mallory@example.com', false, 'Mallory', 'hash', true FROM tenants WHERE slug = '{tenant}'
+            INSERT INTO users (id, tenant_id, email, name, password_hash, active)
+            SELECT uuidv7(), id, 'mallory@example.com', 'Mallory', 'hash', true FROM tenants WHERE slug = '{tenant}'
             """;
 
         Assert.Equal(1, await database.TryAsync("identity_api", "acme", Insert("acme")));
