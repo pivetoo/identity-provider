@@ -35,7 +35,9 @@ public class ForgottenPolicyTests(TestDatabase database)
         UNION ALL
         SELECT relname || ': ' || indexrelid::regclass || ' is unique across tenants'
         FROM pg_index JOIN tables ON oid = indrelid
-        WHERE indisunique AND NOT indisprimary AND tenant IS NOT NULL AND NOT tenant = ANY (indkey)
+        -- Only the first columns are part of the key. The others come from INCLUDE.
+        WHERE indisunique AND NOT indisprimary AND tenant IS NOT NULL
+            AND NOT tenant = ANY ((indkey::int2[])[0:indnkeyatts - 1])
         UNION ALL
         SELECT proname || ': runs with the permissions of its owner'
         FROM pg_proc JOIN pg_namespace n ON n.oid = pronamespace
@@ -87,6 +89,7 @@ public class ForgottenPolicyTests(TestDatabase database)
     [InlineData("CREATE VIEW forgotten AS SELECT tenant_id, email FROM users;", "no tenant")]
     [InlineData("CREATE TABLE forgotten (tenant_id uuid NOT NULL, client_id uuid REFERENCES clients (id));" + Secured + Policy, "forgotten_client_id_fkey does not include the tenant")]
     [InlineData(Table + Secured + Policy + "CREATE UNIQUE INDEX forgotten_user ON forgotten (user_id);", "forgotten_user is unique across tenants")]
+    [InlineData(Table + Secured + Policy + "CREATE UNIQUE INDEX forgotten_user ON forgotten (user_id) INCLUDE (tenant_id);", "forgotten_user is unique across tenants")]
     [InlineData("CREATE FUNCTION forgotten() RETURNS bigint LANGUAGE sql SECURITY DEFINER AS 'SELECT count(*) FROM users';", "runs with the permissions of its owner")]
     public async Task A_forgotten_protection_is_found(string change, string problem) =>
         Assert.Contains(await FindProblemsAsync(change), found => found.StartsWith($"forgotten: {problem}"));

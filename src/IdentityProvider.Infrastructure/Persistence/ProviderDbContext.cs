@@ -1,4 +1,5 @@
 using IdentityProvider.Domain.Clients;
+using IdentityProvider.Domain.Emails;
 using IdentityProvider.Domain.Keys;
 using IdentityProvider.Domain.Tenants;
 using IdentityProvider.Domain.Users;
@@ -19,6 +20,8 @@ public sealed class ProviderDbContext(DbContextOptions<ProviderDbContext> option
 
     public DbSet<SigningKey> SigningKeys => Set<SigningKey>();
 
+    public DbSet<Email> Emails => Set<Email>();
+
     /// <summary>Settings that shape the model. Every place that builds a context must use them.</summary>
     internal static void ConfigureModel(DbContextOptionsBuilder options) => options.UseSnakeCaseNamingConvention();
 
@@ -29,6 +32,7 @@ public sealed class ProviderDbContext(DbContextOptions<ProviderDbContext> option
     {
         configurationBuilder.Properties<ClientType>().HaveConversion<EnumTextConverter<ClientType>>();
         configurationBuilder.Properties<ClientUriKind>().HaveConversion<EnumTextConverter<ClientUriKind>>();
+        configurationBuilder.Properties<EmailKind>().HaveConversion<EnumTextConverter<EmailKind>>();
         configurationBuilder.Properties<SigningKeyStatus>().HaveConversion<EnumTextConverter<SigningKeyStatus>>();
     }
 }

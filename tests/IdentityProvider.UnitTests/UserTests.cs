@@ -15,6 +15,8 @@ public class UserTests
     [InlineData("maria@")]
     [InlineData("maria@acme@example")]
     [InlineData("maria @acme.example")]
+    [InlineData("<maria@acme.example>")]
+    [InlineData("other>,<maria@acme.example")]
     [InlineData("maria@acme.example\r\nBcc: other@acme.example")]
     public void Email_rejects_addresses_that_cannot_receive_mail(string email) =>
         Assert.Throws<ArgumentException>(() => User.NormalizeEmail(email));

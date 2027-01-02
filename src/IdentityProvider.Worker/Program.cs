@@ -1,5 +1,6 @@
 using IdentityProvider.Infrastructure;
 using IdentityProvider.Infrastructure.Keys;
+using IdentityProvider.Worker.Emails;
 
 namespace IdentityProvider.Worker;
 
@@ -7,17 +8,25 @@ public sealed class Program
 {
     public static async Task Main(string[] args)
     {
-        if (args is not ([] or ["migrate"] or ["seed"]))
-        {
-            throw new ArgumentException("Unknown command. Use 'migrate', 'seed', or no arguments to run the worker.");
-        }
-
         var builder = Host.CreateApplicationBuilder(args);
-        builder.Services.AddInfrastructure(builder.Configuration);
 
-        if (args is not ["migrate"])
+        // Each command only asks for the settings that it uses.
+        switch (args)
         {
-            builder.Services.AddSigningKeyProtector(builder.Configuration, builder.Environment);
+            case []:
+                builder.Services.AddWorker(builder.Configuration, builder.Environment);
+                break;
+            case ["seed"]:
+                builder.Services.AddInfrastructure(builder.Configuration);
+                builder.Services.AddSigningKeyProtector(builder.Configuration, builder.Environment);
+                break;
+            case ["migrate"] or ["mail", "test", "--tenant", _, "--to", _]:
+                builder.Services.AddInfrastructure(builder.Configuration);
+                break;
+            default:
+                throw new ArgumentException(
+                    "Unknown command. Use 'migrate', 'seed', 'mail test --tenant <slug> --to <address>', "
+                    + "or no arguments to run the worker.");
         }
 
         using var host = builder.Build();
@@ -26,6 +35,7 @@ public sealed class Program
         {
             ["migrate"] => host.Services.MigrateDatabaseAsync(),
             ["seed"] => host.Services.SeedDatabaseAsync(),
+            [_, _, _, var tenant, _, var recipient] => TestEmail.QueueAsync(host.Services, tenant, recipient),
             _ => host.RunAsync()
         });
     }

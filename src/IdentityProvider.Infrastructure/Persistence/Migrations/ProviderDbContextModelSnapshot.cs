@@ -118,6 +118,62 @@ namespace IdentityProvider.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("IdentityProvider.Domain.Emails.Email", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<string>("Recipient")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("recipient");
+
+                    b.Property<DateTimeOffset?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_emails");
+
+                    b.HasIndex("TenantId", "NextAttemptAt")
+                        .HasDatabaseName("ix_emails_waiting")
+                        .HasFilter("next_attempt_at IS NOT NULL");
+
+                    b.ToTable("emails", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_emails_attempts", "attempts BETWEEN 0 AND 5 AND (attempts < 5 OR next_attempt_at IS NULL)");
+
+                            t.HasCheckConstraint("ck_emails_dates", "next_attempt_at BETWEEN '2000-01-01 00:00Z' AND '9999-01-01 00:00Z' AND created_at BETWEEN '2000-01-01 00:00Z' AND '9999-01-01 00:00Z'");
+
+                            t.HasCheckConstraint("ck_emails_kind", "kind IN ('password_reset', 'password_changed', 'test')");
+
+                            t.HasCheckConstraint("ck_emails_sent_at", "sent_at IS NULL OR next_attempt_at IS NULL");
+                        });
+                });
+
             modelBuilder.Entity("IdentityProvider.Domain.Keys.SigningKey", b =>
                 {
                     b.Property<Guid>("Kid")
@@ -265,6 +321,16 @@ namespace IdentityProvider.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_client_uris_clients_tenant_id_client_id");
+                });
+
+            modelBuilder.Entity("IdentityProvider.Domain.Emails.Email", b =>
+                {
+                    b.HasOne("IdentityProvider.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_emails_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("IdentityProvider.Domain.Keys.SigningKey", b =>

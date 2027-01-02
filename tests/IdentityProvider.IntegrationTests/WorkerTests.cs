@@ -20,6 +20,7 @@ public class WorkerTests
     [InlineData("unknown")]
     [InlineData("seed", "unexpected")]
     [InlineData("migrate", "unexpected")]
+    [InlineData("mail", "test", "--tenant", "acme")]
     public async Task Unknown_command_fails_instead_of_starting_the_worker(params string[] arguments)
     {
         var (exitCode, output) = await WorkerProcess.RunAsync(
@@ -36,7 +37,9 @@ public class WorkerTests
         {
             ["ConnectionStrings:Postgres"] = "Host=127.0.0.1;Port=1;Username=test;Password=test",
             ["DOTNET_ENVIRONMENT"] = "Development",
-            ["MasterKey"] = SigningKeyProtector.SampleMasterKey
+            ["MasterKey"] = SigningKeyProtector.SampleMasterKey,
+            ["Mail:Host"] = "127.0.0.1",
+            ["Mail:From"] = "no-reply@example.com"
         });
 
         try

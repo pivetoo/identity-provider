@@ -8,7 +8,7 @@ namespace IdentityProvider.IntegrationTests.Attacks;
 /// <summary>Attack 5: query tenant tables without a tenant, or write rows that belong to another tenant.</summary>
 [Collection(nameof(TestDatabase))]
 [Trait("Requires", "Docker")]
-public class TenantTableTests(TestDatabase database)
+public class TenantTableTests(TestDatabase database) : IAsyncLifetime
 {
     public static TheoryData<string, string> ReadableTables => new()
     {
@@ -20,11 +20,24 @@ public class TenantTableTests(TestDatabase database)
         { "identity_api", "signing_keys" },
         { "identity_worker", "users" },
         { "identity_worker", "signing_keys" },
+        { "identity_worker", "emails" },
         { "identity_owner", "users" },
         { "identity_owner", "clients" },
         { "identity_owner", "client_uris" },
-        { "identity_owner", "signing_keys" }
+        { "identity_owner", "signing_keys" },
+        { "identity_owner", "emails" }
     };
+
+    /// <summary>The seed creates no e-mails, so each tenant gets one here, already sent.</summary>
+    public async ValueTask InitializeAsync() => await TestDatabase.ExecuteAsync(
+        database.ProviderSuperuser,
+        """
+        INSERT INTO emails (id, tenant_id, kind, recipient, attempts, sent_at, created_at)
+        SELECT uuidv7(), id, 'test', 'isolation@example.com', 1, now(), now() FROM tenants
+        """);
+
+    public async ValueTask DisposeAsync() => await TestDatabase.ExecuteAsync(
+        database.ProviderSuperuser, "DELETE FROM emails WHERE recipient = 'isolation@example.com'");
 
     [Theory]
     [MemberData(nameof(ReadableTables))]
@@ -105,6 +118,22 @@ public class TenantTableTests(TestDatabase database)
 
         var error = await Assert.ThrowsAsync<PostgresException>(
             () => database.TryAsync("identity_api", "acme", Insert("globex")));
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
+    }
+
+    [Fact]
+    public async Task An_email_cannot_be_queued_for_another_tenant()
+    {
+        static string Insert(string tenant) =>
+            $"""
+            INSERT INTO emails (id, tenant_id, kind, recipient, attempts, next_attempt_at, created_at)
+            SELECT uuidv7(), id, 'test', 'mallory@example.com', 0, now(), now() FROM tenants WHERE slug = '{tenant}'
+            """;
+
+        Assert.Equal(1, await database.TryAsync("identity_server", "acme", Insert("acme")));
+
+        var error = await Assert.ThrowsAsync<PostgresException>(
+            () => database.TryAsync("identity_server", "acme", Insert("globex")));
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
     }
 
