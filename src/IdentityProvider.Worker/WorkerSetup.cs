@@ -19,6 +19,8 @@ public static class WorkerSetup
         // Also registered as themselves, so that the tests can run them step by step.
         services.AddSingleton<EmailDispatcher>();
         services.AddHostedService(provider => provider.GetRequiredService<EmailDispatcher>());
+        services.AddSingleton<EmailCleanup>();
+        services.AddHostedService(provider => provider.GetRequiredService<EmailCleanup>());
 
         return services;
     }
