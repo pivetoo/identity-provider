@@ -17,8 +17,13 @@ public class ProcessRoleTests(TestDatabase database)
     private const string ReadClientSecrets = "SELECT secret_hash FROM clients";
     private const string CreateUser =
         """
+        INSERT INTO users (id, tenant_id, email, name, password_hash, active)
+        SELECT uuidv7(), id, 'mallory@example.com', 'Mallory', 'hash', true FROM tenants WHERE slug = 'acme'
+        """;
+    private const string CreateVerifiedUser =
+        """
         INSERT INTO users (id, tenant_id, email, email_verified, name, password_hash, active)
-        SELECT uuidv7(), id, 'mallory@example.com', false, 'Mallory', 'hash', true FROM tenants WHERE slug = 'acme'
+        SELECT uuidv7(), id, 'mallory@example.com', true, 'Mallory', 'hash', true FROM tenants WHERE slug = 'acme'
         """;
     private const string CreateClient =
         """
@@ -41,6 +46,7 @@ public class ProcessRoleTests(TestDatabase database)
         { ReadPasswords, Server, [Api, Worker] },
         { ReadClientSecrets, Server, [Api, Worker] },
         { CreateUser, Api, [Server, Worker] },
+        { CreateVerifiedUser, Owner, [Server, Api, Worker] },
         { CreateClient, Owner, [Server, Api, Worker] },
         { CreateKey, Worker, [Server, Api] },
         { ReplaceKey, Worker, [Server, Api] },
@@ -76,7 +82,7 @@ public class ProcessRoleTests(TestDatabase database)
         // A new permission fails this test until it is added here.
         string[] expected =
         [
-            "identity_api INSERT users",
+            "identity_api INSERT users(id, tenant_id, email, name, password_hash, active)",
             "identity_api SELECT signing_keys(kid, tenant_id, public_key, status, activates_at, retired_at)",
             "identity_api SELECT tenants",
             "identity_api SELECT users(id, tenant_id, email, email_verified, name, active)",
@@ -100,11 +106,11 @@ public class ProcessRoleTests(TestDatabase database)
             """
             SELECT grantee::regrole || ' ' || privilege_type || ' ' || relname
             FROM pg_class, aclexplode(relacl)
-            WHERE relnamespace = 'public'::regnamespace AND grantee <> relowner
+            WHERE relnamespace::regnamespace::text !~ '^(pg_|information_schema$)' AND grantee <> relowner
             UNION ALL
             SELECT grantee::regrole || ' ' || privilege_type || ' ' || relname || '(' || string_agg(attname, ', ' ORDER BY attnum) || ')'
             FROM pg_class JOIN pg_attribute ON attrelid = pg_class.oid, aclexplode(attacl)
-            WHERE relnamespace = 'public'::regnamespace
+            WHERE relnamespace::regnamespace::text !~ '^(pg_|information_schema$)'
             GROUP BY grantee, privilege_type, relname
             """);
 

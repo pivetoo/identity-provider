@@ -36,10 +36,12 @@ public class MigrateCommandTests(TestDatabase database)
                 database.Owner, "SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'public'"));
     }
 
-    [Fact]
-    public async Task Refuses_a_role_that_can_skip_row_level_security()
+    [Theory]
+    [InlineData("ALTER ROLE identity_api BYPASSRLS", "ALTER ROLE identity_api NOBYPASSRLS")]
+    [InlineData("GRANT identity_server TO identity_api", "REVOKE identity_server FROM identity_api")]
+    public async Task Refuses_a_role_with_more_power_than_it_should_have(string change, string undo)
     {
-        await TestDatabase.ExecuteAsync(database.Superuser, "ALTER ROLE identity_api BYPASSRLS");
+        await TestDatabase.ExecuteAsync(database.Superuser, change);
 
         try
         {
@@ -50,7 +52,7 @@ public class MigrateCommandTests(TestDatabase database)
         }
         finally
         {
-            await TestDatabase.ExecuteAsync(database.Superuser, "ALTER ROLE identity_api NOBYPASSRLS");
+            await TestDatabase.ExecuteAsync(database.Superuser, undo);
         }
     }
 
