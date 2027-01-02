@@ -22,6 +22,9 @@ public sealed class Email
         CreatedAt = createdAt;
     }
 
+    /// <summary>Used to read the queue, without validation: one bad row must not keep the others from being read.</summary>
+    private Email() => Recipient = "";
+
     public Guid Id { get; private set; }
 
     public Guid TenantId { get; private set; }

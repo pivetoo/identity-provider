@@ -40,6 +40,18 @@ public sealed class TestDatabase : IAsyncLifetime
         ["SeedFile"] = Path.Combine(AppContext.BaseDirectory, "seed.json")
     };
 
+    /// <summary>The settings of a running Worker, which connects with its own role.</summary>
+    public Dictionary<string, string?> WorkerSettings(int mailPort) => new()
+    {
+        ["ConnectionStrings:Postgres"] = As("identity_worker"),
+        ["DOTNET_ENVIRONMENT"] = "Development",
+        ["MasterKey"] = SigningKeyProtector.SampleMasterKey,
+        ["Mail:Host"] = "127.0.0.1",
+        ["Mail:Port"] = mailPort.ToString(),
+        ["Mail:Security"] = "None",
+        ["Mail:From"] = "no-reply@example.com"
+    };
+
     public string As(string role) => new NpgsqlConnectionStringBuilder(Superuser)
     {
         Database = "identity_provider",
@@ -62,6 +74,18 @@ public sealed class TestDatabase : IAsyncLifetime
     }
 
     public async ValueTask DisposeAsync() => await _postgres.DisposeAsync();
+
+    /// <summary>Queues an e-mail that is already due, with the role that the Server uses.</summary>
+    public Task QueueEmailAsync(string tenant, string recipient, string kind = "test") => ExecuteAsync(
+        As("identity_server"),
+        $"""
+        BEGIN;
+        SELECT set_config('identity.tenant_id', id::text, true) FROM tenants WHERE slug = '{tenant}';
+        INSERT INTO emails (id, tenant_id, kind, recipient, attempts, next_attempt_at, created_at)
+        SELECT uuidv7(), id, '{kind}', '{recipient}', 0, now() - interval '1 minute', now() - interval '1 minute'
+        FROM tenants WHERE slug = '{tenant}';
+        COMMIT;
+        """);
 
     public static async Task ExecuteAsync(string connectionString, string sql)
     {

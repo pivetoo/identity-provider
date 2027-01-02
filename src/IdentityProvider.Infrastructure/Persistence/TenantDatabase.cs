@@ -6,6 +6,9 @@ namespace IdentityProvider.Infrastructure.Persistence;
 /// <summary>The only way to reach the rows of a tenant. PostgreSQL hides them from any other query.</summary>
 public sealed class TenantDatabase(ProviderDbContext context)
 {
+    public Task<List<Tenant>> ListTenantsAsync(CancellationToken cancellationToken) =>
+        context.Tenants.AsNoTracking().ToListAsync(cancellationToken);
+
     public async Task<Tenant?> FindTenantAsync(string slug, CancellationToken cancellationToken) =>
         Tenant.IsValidSlug(slug)
             ? await context.Tenants.SingleOrDefaultAsync(tenant => tenant.Slug == slug, cancellationToken)
