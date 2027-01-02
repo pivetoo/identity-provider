@@ -36,6 +36,12 @@ public class ProcessRoleTests(TestDatabase database)
         SELECT uuidv7(), id, '', '', 'pending', now() FROM tenants WHERE slug = 'acme'
         """;
     private const string ReplaceKey = "UPDATE signing_keys SET status = 'retired', retired_at = now()";
+    private const string ReadEmails = "SELECT count(recipient) FROM emails";
+    private const string QueueEmail =
+        """
+        INSERT INTO emails (id, tenant_id, kind, recipient, attempts, next_attempt_at, created_at)
+        SELECT uuidv7(), id, 'password_reset', 'maria@example.com', 0, now(), now() FROM tenants WHERE slug = 'acme'
+        """;
     private const string CreateTenant = "INSERT INTO tenants (id, slug, name) VALUES (uuidv7(), 'mallory', 'Mallory')";
 
     /// <summary>A statement, who can run it, and who must not be able to.</summary>
@@ -50,6 +56,9 @@ public class ProcessRoleTests(TestDatabase database)
         { CreateClient, Owner, [Server, Api, Worker] },
         { CreateKey, Worker, [Server, Api] },
         { ReplaceKey, Worker, [Server, Api] },
+        { ReadEmails, Worker, [Server, Api] },
+        { QueueEmail, Server, [Api] },
+        { QueueEmail, Worker, [Api] },
         { CreateTenant, Owner, [Server, Api, Worker] }
     };
 
@@ -87,17 +96,22 @@ public class ProcessRoleTests(TestDatabase database)
             "identity_api SELECT tenants",
             "identity_api SELECT users(id, tenant_id, email, email_verified, name, active)",
             "identity_api UPDATE users(password_hash, active)",
+            "identity_server INSERT emails",
             "identity_server SELECT client_uris",
             "identity_server SELECT clients",
             "identity_server SELECT signing_keys",
             "identity_server SELECT tenants",
             "identity_server SELECT users",
             "identity_server UPDATE users(email_verified, password_hash)",
+            "identity_worker DELETE emails",
             "identity_worker DELETE signing_keys",
+            "identity_worker INSERT emails",
             "identity_worker INSERT signing_keys",
+            "identity_worker SELECT emails",
             "identity_worker SELECT signing_keys",
             "identity_worker SELECT tenants",
             "identity_worker SELECT users(id, tenant_id, email, active)",
+            "identity_worker UPDATE emails(attempts, next_attempt_at, sent_at)",
             "identity_worker UPDATE signing_keys(status, activates_at, retired_at)"
         ];
 

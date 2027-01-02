@@ -13,7 +13,7 @@ public class MigrateCommandTests(TestDatabase database)
 
         Assert.True(exitCode == 0, output);
         Assert.Equal(
-            ["client_uris", "clients", "migrations_history", "signing_keys", "tenants", "users"],
+            ["client_uris", "clients", "emails", "migrations_history", "signing_keys", "tenants", "users"],
             await TestDatabase.QueryAsync(
                 database.Owner, "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY 1"));
     }
