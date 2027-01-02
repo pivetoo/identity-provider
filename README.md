@@ -64,7 +64,8 @@ docker compose run --rm --no-deps worker mail test --tenant acme --to you@exampl
 
 - E-mails wait in a PostgreSQL table while the mail server or the `Worker` is down.
 - A failed delivery is tried again after 1, 5, 15 and 60 minutes, then abandoned and logged.
-- Several `Worker` processes can run at the same time without sending the same e-mail twice. If one stops right after sending, that e-mail can arrive again.
+- Several `Worker` processes can run at the same time, and each e-mail is taken by only one.
+- An e-mail can arrive more than once if the `Worker` stops right after sending it, if the mail server takes more than 30 seconds to confirm it, or if PostgreSQL is down at that moment.
 - The `Worker` refuses to send without TLS, unless it is told to.
 - Rows are deleted after 24 hours, sent or not. So an e-mail is lost if the `Worker` stops for a day.
 
